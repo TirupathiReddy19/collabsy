@@ -61,4 +61,19 @@ export const POSTS: BlogPostMeta[] = [
       })),
     ),
   },
+  {
+    slug: 'vet-micro-influencers-fake-followers-india',
+    title: 'How to Vet Micro-Influencers for Fake Followers: A Checklist for Indian Brands',
+    seoTitle: 'Vet Micro-Influencers for Fake Followers (India)',
+    description:
+      'A manual, 10-minute checklist for spotting fake followers and bought engagement in 10K-50K Instagram creators, plus when a paid audit tool is actually worth it.',
+    audience: 'Brand',
+    publishedDate: '2026-11-30',
+    readingTime: '8 min read',
+    Component: lazy(() =>
+      import('../pages/blog/posts/VetMicroInfluencersIndia').then((m) => ({
+        default: m.VetMicroInfluencersIndia,
+      })),
+    ),
+  },
 ]
