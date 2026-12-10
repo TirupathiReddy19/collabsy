@@ -36,13 +36,12 @@ String _fmtDate(DateTime? date) {
 }
 
 /// The whole marketing tracker in one screen — a 3-column Kanban board
-/// (To Do / In Progress / Done) over every `marketingTasks` doc. Every
-/// signed-in account (admin or any active staff — see `marketing_router`)
-/// sees the same board; who can act on a given card is enforced by
-/// `firestore.rules`, not hidden client-side, but the UI only shows the
-/// controls a given viewer could actually use: admin gets "New task" plus
-/// edit/delete on every card, everyone else gets an "Update" action only
-/// on cards assigned to them.
+/// (To Do / In Progress / Done) over `marketingTasks` docs. Admin sees
+/// every task; any other signed-in staff account (see `marketing_router`)
+/// only ever sees tasks assigned to them — enforced by `firestore.rules`
+/// and the scoped query in `allMarketingTasksProvider`, not just hidden
+/// client-side. Admin gets "New task" plus edit/delete on every card;
+/// everyone else gets an "Update" action on their own cards only.
 class MarketingBoardScreen extends ConsumerWidget {
   const MarketingBoardScreen({super.key});
 
@@ -59,6 +58,7 @@ class MarketingBoardScreen extends ConsumerWidget {
           children: [
             _Header(
               isAdmin: isAdmin,
+              currentUserEmail: currentUser?.email,
               onNewTask: () => showDialog<void>(
                 context: context,
                 builder: (context) => const _TaskFormDialog(),
@@ -73,10 +73,12 @@ class MarketingBoardScreen extends ConsumerWidget {
                     Center(child: Text('Failed to load: $error')),
                 data: (tasks) {
                   if (tasks.isEmpty) {
-                    return const EmptyState(
+                    return EmptyState(
                       icon: Icons.task_alt_outlined,
-                      title: 'No tasks yet',
-                      subtitle: 'Admin can add the first one above.',
+                      title: isAdmin ? 'No tasks yet' : 'No tasks assigned to you',
+                      subtitle: isAdmin
+                          ? 'Add the first one above.'
+                          : "You'll see tasks here once admin assigns one to you.",
                     );
                   }
                   return Padding(
@@ -114,11 +116,13 @@ class MarketingBoardScreen extends ConsumerWidget {
 class _Header extends StatelessWidget {
   const _Header({
     required this.isAdmin,
+    required this.currentUserEmail,
     required this.onNewTask,
     required this.onSignOut,
   });
 
   final bool isAdmin;
+  final String? currentUserEmail;
   final VoidCallback onNewTask;
   final VoidCallback onSignOut;
 
@@ -145,6 +149,37 @@ class _Header extends StatelessWidget {
               text: 'New task',
               icon: Icons.add,
               onPressed: onNewTask,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+          ],
+          if (currentUserEmail != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(AppRadius.full),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.person_outline,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isAdmin ? '$currentUserEmail (Admin)' : currentUserEmail!,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
           ],

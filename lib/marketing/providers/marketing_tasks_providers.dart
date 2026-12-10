@@ -2,9 +2,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../core/services/firebase_service.dart';
+import '../../features/auth/providers/auth_providers.dart';
 import '../../shared/models/marketing_task.dart';
 
 part 'marketing_tasks_providers.g.dart';
+
+const _adminEmail = 'admin@collabsy.online';
 
 DateTime? _asDate(dynamic value) => value is Timestamp ? value.toDate() : null;
 
@@ -37,10 +40,19 @@ class MarketingTasksRepository {
 
   final FirebaseFirestore _firestore;
 
-  Stream<List<MarketingTask>> watchAll() {
-    return _firestore.collection('marketingTasks').snapshots().map((
-      snapshot,
-    ) {
+  /// [assigneeId] narrows the query to one person's own tasks — required
+  /// for a non-admin viewer, since `firestore.rules` only lets them read
+  /// docs where `assigneeId == request.auth.uid`, and a list query must
+  /// already be scoped that way or the whole read is denied, it isn't
+  /// filtered after the fact. Admin passes null and sees every task.
+  Stream<List<MarketingTask>> watchAll({String? assigneeId}) {
+    Query<Map<String, dynamic>> query = _firestore.collection(
+      'marketingTasks',
+    );
+    if (assigneeId != null) {
+      query = query.where('assigneeId', isEqualTo: assigneeId);
+    }
+    return query.snapshots().map((snapshot) {
       final tasks = snapshot.docs.map(_taskFromDoc).toList()
         ..sort(
           (a, b) =>
@@ -121,9 +133,15 @@ MarketingTasksRepository marketingTasksRepository(Ref ref) {
   return MarketingTasksRepository(ref.watch(firestoreProvider));
 }
 
+/// Admin sees the whole board; everyone else sees only tasks assigned to
+/// them — see [MarketingTasksRepository.watchAll].
 @Riverpod(keepAlive: true)
 Stream<List<MarketingTask>> allMarketingTasks(Ref ref) {
-  return ref.watch(marketingTasksRepositoryProvider).watchAll();
+  final user = ref.watch(authStateChangesProvider).value;
+  final isAdmin = user?.email == _adminEmail;
+  return ref
+      .watch(marketingTasksRepositoryProvider)
+      .watchAll(assigneeId: isAdmin ? null : user?.uid);
 }
 
 typedef AssignableStaff = ({String uid, String email});
