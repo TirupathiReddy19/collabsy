@@ -64,19 +64,42 @@ const _completeRevealDelay = Duration(seconds: 10);
 /// and stored as `Lead.message`, rather than sending identical text to
 /// every target.
 const _messageTemplates = [
-  "Hi! 👋 I came across your profile and think you'd be a great fit for "
-      'brand collaborations on Collabsy — a platform that connects '
-      'influencers like you with brand campaigns. Download the app from '
-      'the Play Store or App Store here: {{link}}',
-  'Hey! I run outreach for Collabsy — we connect creators like you with '
-      'brand collab opportunities. Your content stood out to me. Download '
-      'the app from the Play Store or App Store: {{link}}',
-  "Hi there! Really like your content — think you'd be a great fit for "
-      'brand partnerships on Collabsy. Download it from the Play Store or '
-      'App Store here: {{link}}',
-  "Hey 👋 quick one — Collabsy connects creators with brand campaigns, "
-      'and your profile looks like a great fit. Get the app on the Play '
-      'Store or App Store: {{link}}',
+  'Hey! 👋\n\n'
+      "We just came across your profile and loved the content you're "
+      'creating!\n\n'
+      "We're from Collabsy — a platform that brings creators and brands "
+      'together for exciting collaboration opportunities.\n\n'
+      "We'd love to have you join our growing creator network and be part "
+      'of some amazing brand collaborations.\n\n'
+      'Interested? Join us here! ✨\n'
+      '{{link}}',
+  'Heyyy! 👋\n\n'
+      "Your content caught our attention, and we think you'd be a great "
+      'fit for Collabsy! ❤️\n\n'
+      'We\'re building a platform where creators like you can discover '
+      "brands, explore collabs and turn their creativity into "
+      'opportunities.\n\n'
+      'Come be a part of Collabsy! 🚀\n\n'
+      'Join here:\n'
+      '{{link}}',
+  'Hi there!\n\n'
+      'We discovered your profile and really appreciate the content you '
+      'create.\n\n'
+      "We're reaching out from Collabsy, an influencer marketing platform "
+      'connecting talented creators with brands looking for meaningful '
+      'partnerships.\n\n'
+      "We'd love to invite you to register as a creator on our platform "
+      'and explore future collaboration opportunities.\n\n'
+      'Join Collabsy:\n'
+      '{{link}}',
+  'Hi! 💛\n'
+      'We came across your content and honestly loved your vibe.\n'
+      "We're building Collabsy — a home for creators to meet the right "
+      "brands and grow together — and we'd be so happy to have you with "
+      'us from the start.\n'
+      "Here's your personal invite 👇\n"
+      '{{link}}\n'
+      "Can't wait to see you there! ✨",
 ];
 
 /// Sent instead of a pick from [_messageTemplates] when following up on a
