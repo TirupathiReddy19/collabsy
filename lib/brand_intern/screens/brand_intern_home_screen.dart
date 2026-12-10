@@ -168,6 +168,13 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
   /// prompts instead of showing anything.
   DateTime? _bulkSendDate;
 
+  /// Which single day the "My Prospects" and "Bulk email" tabs are both
+  /// scoped to, by `assignedAt` (the day admin pushed that batch) — `null`
+  /// shows every prospect ever assigned, same as before this filter
+  /// existed. Shared across both tabs since they're the same underlying
+  /// assigned pool, just two different actions on it.
+  DateTime? _assignedDate;
+
   @override
   void initState() {
     super.initState();
@@ -214,6 +221,16 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
       lastDate: DateTime.now(),
     );
     if (picked != null) setState(() => _bulkSendDate = picked);
+  }
+
+  Future<void> _pickAssignedDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _assignedDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null) setState(() => _assignedDate = picked);
   }
 
   List<BrandLead> _filterLeads(List<BrandLead> leads) {
@@ -418,8 +435,18 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
                     ),
                   ),
                 ),
-                _ProspectsTab(prospects: myProspects),
-                _BulkEmailTab(prospects: myProspects),
+                _ProspectsTab(
+                  prospects: myProspects,
+                  assignedDate: _assignedDate,
+                  onPickDate: _pickAssignedDate,
+                  onClearDate: () => setState(() => _assignedDate = null),
+                ),
+                _BulkEmailTab(
+                  prospects: myProspects,
+                  assignedDate: _assignedDate,
+                  onPickDate: _pickAssignedDate,
+                  onClearDate: () => setState(() => _assignedDate = null),
+                ),
                 _DashboardTab(
                   leads: myLeads,
                   prospects: myProspects,
@@ -442,9 +469,21 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
 /// generation and no click tracking here: just the prospect's details plus
 /// an optional one-way "Mark contacted" self-report.
 class _ProspectsTab extends ConsumerWidget {
-  const _ProspectsTab({required this.prospects});
+  const _ProspectsTab({
+    required this.prospects,
+    required this.assignedDate,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
 
   final List<BrandProspect> prospects;
+
+  /// Scopes the list below to prospects assigned on this one day —
+  /// `null` shows every prospect ever assigned, same as before this
+  /// filter existed.
+  final DateTime? assignedDate;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -471,7 +510,15 @@ class _ProspectsTab extends ConsumerWidget {
       );
     }
 
-    final contactedCount = prospects.where((p) => p.contacted).length;
+    final date = assignedDate;
+    final visible = date == null
+        ? prospects
+        : prospects
+              .where(
+                (p) => p.assignedAt != null && _isSameDay(p.assignedAt!, date),
+              )
+              .toList();
+    final contactedCount = visible.where((p) => p.contacted).length;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -486,23 +533,81 @@ class _ProspectsTab extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _AssignedDateFilterRow(
+                date: date,
+                onPickDate: onPickDate,
+                onClearDate: onClearDate,
+              ),
+              const SizedBox(height: AppSpacing.md),
               Text(
-                '$contactedCount of ${prospects.length} contacted',
+                '$contactedCount of ${visible.length} contacted',
                 style: AppTextStyles.bodyMedium.copyWith(
                   color: AppColors.textSecondary,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              for (final (index, prospect) in prospects.indexed)
-                StaggeredFadeIn(
-                  key: ValueKey(prospect.id),
-                  delay: Duration(milliseconds: (index * 40).clamp(0, 400)),
-                  child: _ProspectRow(prospect: prospect),
-                ),
+              if (visible.isEmpty)
+                const EmptyState(
+                  icon: Icons.filter_alt_off_outlined,
+                  title: 'No prospects assigned that day',
+                  subtitle:
+                      'Try a different date, or clear the filter to see '
+                      'everyone assigned to you.',
+                )
+              else
+                for (final (index, prospect) in visible.indexed)
+                  StaggeredFadeIn(
+                    key: ValueKey(prospect.id),
+                    delay: Duration(milliseconds: (index * 40).clamp(0, 400)),
+                    child: _ProspectRow(prospect: prospect),
+                  ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Shared "filter by the day admin assigned this batch" control — one
+/// instance drives both "My Prospects" and "Bulk email" (same selected
+/// [date] passed into both from the parent screen), since they're two
+/// different actions on the same underlying assigned pool.
+class _AssignedDateFilterRow extends StatelessWidget {
+  const _AssignedDateFilterRow({
+    required this.date,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
+
+  final DateTime? date;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: onPickDate,
+            icon: const Icon(Icons.calendar_today_outlined, size: 16),
+            label: Text(
+              date == null
+                  ? 'Filter by assigned date'
+                  : 'Assigned: ${_fmtDate(date)}',
+            ),
+          ),
+        ),
+        if (date != null) ...[
+          const SizedBox(width: AppSpacing.sm),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            tooltip: 'Clear date filter',
+            onPressed: onClearDate,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -512,9 +617,21 @@ class _ProspectsTab extends ConsumerWidget {
 /// distinct action (one email to everyone at once) rather than something
 /// you'd reach for per-prospect.
 class _BulkEmailTab extends ConsumerStatefulWidget {
-  const _BulkEmailTab({required this.prospects});
+  const _BulkEmailTab({
+    required this.prospects,
+    required this.assignedDate,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
 
   final List<BrandProspect> prospects;
+
+  /// Scopes every list/count/send-target below to prospects assigned on
+  /// this one day — `null` means the whole assigned pool, same as before
+  /// this filter existed.
+  final DateTime? assignedDate;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
 
   @override
   ConsumerState<_BulkEmailTab> createState() => _BulkEmailTabState();
@@ -532,12 +649,32 @@ class _BulkEmailTabState extends ConsumerState<_BulkEmailTab> {
   /// send would actually include.
   final Set<String> _selectedIds = {};
 
-  List<BrandProspect> get prospects => widget.prospects;
+  /// Everything in this tab reads from here, never `widget.prospects`
+  /// directly, so the date filter below applies uniformly to the stat
+  /// row, the selectable set, and the "Every contact" list.
+  List<BrandProspect> get prospects {
+    final date = widget.assignedDate;
+    if (date == null) return widget.prospects;
+    return widget.prospects
+        .where((p) => p.assignedAt != null && _isSameDay(p.assignedAt!, date))
+        .toList();
+  }
 
   List<BrandProspect> get _selectable =>
       prospects.where((p) => p.emails.isNotEmpty).toList();
 
   Set<String> get _selectableIds => _selectable.map((p) => p.id).toSet();
+
+  @override
+  void didUpdateWidget(covariant _BulkEmailTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A changed date can drop prospects out of view entirely — never leave
+    // a hidden prospect checked, where a send could include someone no
+    // longer shown.
+    if (oldWidget.assignedDate != widget.assignedDate) {
+      _selectedIds.clear();
+    }
+  }
 
   void _toggle(String prospectId, bool? checked) {
     setState(() {
@@ -636,6 +773,12 @@ class _BulkEmailTabState extends ConsumerState<_BulkEmailTab> {
                       style: AppTextStyles.bodyMedium,
                     ),
                     const SizedBox(height: AppSpacing.md),
+                    _AssignedDateFilterRow(
+                      date: widget.assignedDate,
+                      onPickDate: widget.onPickDate,
+                      onClearDate: widget.onClearDate,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
                     _CampaignPicker(
                       selectedCampaignId: _selectedCampaignId,
                       onChanged: (id) => setState(() => _selectedCampaignId = id),
@@ -686,7 +829,11 @@ class _BulkEmailTabState extends ConsumerState<_BulkEmailTab> {
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         prospects.isEmpty
-                            ? "You don't have any prospects assigned yet."
+                            ? (widget.assignedDate != null
+                                  ? 'No prospects were assigned to you on '
+                                        'that date.'
+                                  : "You don't have any prospects assigned "
+                                        'yet.')
                             : "None of your prospects have an email on file.",
                         style: AppTextStyles.bodySmall.copyWith(
                           color: AppColors.textSecondary,
