@@ -95,6 +95,9 @@ bool _inRange(DateTime? value, DateTime start, DateTime endExclusive) {
   return !value.isBefore(start) && value.isBefore(endExclusive);
 }
 
+bool _isSameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
 enum _StatusFilter {
   all('All statuses'),
   linkGenerated('Link sent'),
@@ -160,6 +163,11 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
   _StatusFilter _statusFilter = _StatusFilter.all;
   late TabController _tabController;
 
+  /// Which single day the Dashboard tab's "Bulk email activity" section is
+  /// scoped to — `null` means no day picked yet, so that section just
+  /// prompts instead of showing anything.
+  DateTime? _bulkSendDate;
+
   @override
   void initState() {
     super.initState();
@@ -196,6 +204,16 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
       lastDate: DateTime.now(),
     );
     if (picked != null) setState(() => _end = picked);
+  }
+
+  Future<void> _pickBulkSendDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _bulkSendDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null) setState(() => _bulkSendDate = picked);
   }
 
   List<BrandLead> _filterLeads(List<BrandLead> leads) {
@@ -402,7 +420,14 @@ class _BrandInternHomeScreenState extends ConsumerState<BrandInternHomeScreen>
                 ),
                 _ProspectsTab(prospects: myProspects),
                 _BulkEmailTab(prospects: myProspects),
-                _DashboardTab(leads: myLeads, prospects: myProspects),
+                _DashboardTab(
+                  leads: myLeads,
+                  prospects: myProspects,
+                  bulkSendDate: _bulkSendDate,
+                  onPickBulkSendDate: _pickBulkSendDate,
+                  onClearBulkSendDate: () =>
+                      setState(() => _bulkSendDate = null),
+                ),
               ],
             ),
           ),
@@ -1241,14 +1266,43 @@ class _YesNoPill extends StatelessWidget {
 /// Admin sees the same two groups per intern, all at once, in
 /// AdminBrandOutreachReportsScreen.
 class _DashboardTab extends ConsumerWidget {
-  const _DashboardTab({required this.leads, required this.prospects});
+  const _DashboardTab({
+    required this.leads,
+    required this.prospects,
+    required this.bulkSendDate,
+    required this.onPickBulkSendDate,
+    required this.onClearBulkSendDate,
+  });
 
   final List<BrandLead> leads;
   final List<BrandProspect> prospects;
 
+  /// The single day the "Bulk email activity by date" card below is scoped
+  /// to — `null` means nothing picked yet.
+  final DateTime? bulkSendDate;
+  final VoidCallback onPickBulkSendDate;
+  final VoidCallback onClearBulkSendDate;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sends = ref.watch(myBrandEmailSendsProvider).value ?? const [];
+    final selectedDate = bulkSendDate;
+    final sendsOnDate = selectedDate == null
+        ? const <BrandEmailSend>[]
+        : sends
+              .where(
+                (s) => s.sentAt != null && _isSameDay(s.sentAt!, selectedDate),
+              )
+              .toList();
+    final prospectsOnDate = selectedDate == null
+        ? const <BrandProspect>[]
+        : prospects
+              .where(
+                (p) =>
+                    p.massEmailSentAt != null &&
+                    _isSameDay(p.massEmailSentAt!, selectedDate),
+              )
+              .toList();
     final clicked = leads
         .where(
           (l) =>
@@ -1298,6 +1352,14 @@ class _DashboardTab extends ConsumerWidget {
                   _BulkEmailStat(label: 'Bulk emailed', value: bulkEmailed),
                 ],
               ),
+              const SizedBox(height: AppSpacing.lg),
+              _BulkSendByDateCard(
+                selectedDate: selectedDate,
+                sends: sendsOnDate,
+                prospects: prospectsOnDate,
+                onPickDate: onPickBulkSendDate,
+                onClearDate: onClearBulkSendDate,
+              ),
               if (sends.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.lg),
                 Text('Recent bulk sends', style: AppTextStyles.titleLarge),
@@ -1322,6 +1384,227 @@ class _DashboardTab extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lets the intern pick a single day and see exactly what went out that
+/// day: which `brandEmailSends` docs landed on it, and which prospects'
+/// `massEmailSentAt` falls on it. `sends`/`prospects` are already filtered
+/// to [selectedDate] by the caller — this widget only renders.
+class _BulkSendByDateCard extends StatelessWidget {
+  const _BulkSendByDateCard({
+    required this.selectedDate,
+    required this.sends,
+    required this.prospects,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
+
+  final DateTime? selectedDate;
+  final List<BrandEmailSend> sends;
+  final List<BrandProspect> prospects;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = selectedDate;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.textPrimary.withValues(alpha: 0.06),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  color: AppColors.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.event_outlined,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm + 2),
+              Expanded(
+                child: Text(
+                  'Bulk email activity by date',
+                  style: AppTextStyles.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onPickDate,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: Text(date == null ? 'Pick a date' : _fmtDate(date)),
+                ),
+              ),
+              if (date != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  tooltip: 'Clear date',
+                  onPressed: onClearDate,
+                ),
+              ],
+            ],
+          ),
+          if (date == null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Pick a date above to see the bulk emails sent and the '
+              'prospects reached that day.',
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Bulk sends (${sends.length})',
+              style: AppTextStyles.labelSmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (sends.isEmpty)
+              Text(
+                'No bulk email was sent on ${_fmtDate(date)}.',
+                style: AppTextStyles.bodyMedium,
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: [
+                    for (final (index, send) in sends.indexed) ...[
+                      if (index > 0)
+                        const Divider(height: 1, color: AppColors.border),
+                      _SendHistoryRow(send: send),
+                    ],
+                  ],
+                ),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Prospects emailed (${prospects.length})',
+              style: AppTextStyles.labelSmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (prospects.isEmpty)
+              Text(
+                'No prospect was marked bulk-emailed on ${_fmtDate(date)}.',
+                style: AppTextStyles.bodyMedium,
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: [
+                    for (final (index, prospect) in prospects.indexed) ...[
+                      if (index > 0)
+                        const Divider(height: 1, color: AppColors.border),
+                      _ProspectEmailedRow(prospect: prospect),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One compact row for the by-date "Prospects emailed" list — brand name,
+/// category, and the email(s) that were on file when the bulk send went
+/// out (not re-read live, since a prospect's `emails` may have been edited
+/// since, but this is a record of that day's activity).
+class _ProspectEmailedRow extends StatelessWidget {
+  const _ProspectEmailedRow({required this.prospect});
+
+  final BrandProspect prospect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  prospect.brandName,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  prospect.emails.isEmpty ? '—' : prospect.emails.join(', '),
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (prospect.category != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(AppRadius.full),
+              ),
+              child: Text(
+                prospect.category!,
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
