@@ -35,21 +35,46 @@ String _fmtDate(DateTime? date) {
   return '${_months[date.month - 1]} ${date.day}';
 }
 
+bool _isSameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
 /// The whole marketing tracker in one screen — a 3-column Kanban board
 /// (To Do / In Progress / Done) over `marketingTasks` docs. Admin sees
 /// every task; any other signed-in staff account (see `marketing_router`)
 /// only ever sees tasks assigned to them — enforced by `firestore.rules`
 /// and the scoped query in `allMarketingTasksProvider`, not just hidden
 /// client-side. Admin gets "New task" plus edit/delete on every card;
-/// everyone else gets an "Update" action on their own cards only.
-class MarketingBoardScreen extends ConsumerWidget {
+/// everyone else gets an "Update" action on their own cards only. A
+/// due-date filter narrows the board to one day's tasks at a time —
+/// purely client-side over the already-fetched list, since the board is
+/// small enough that a live `snapshots()` of the whole thing is fine.
+class MarketingBoardScreen extends ConsumerStatefulWidget {
   const MarketingBoardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MarketingBoardScreen> createState() =>
+      _MarketingBoardScreenState();
+}
+
+class _MarketingBoardScreenState extends ConsumerState<MarketingBoardScreen> {
+  DateTime? _dueDateFilter;
+
+  Future<void> _pickDueDateFilter() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dueDateFilter ?? DateTime.now(),
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _dueDateFilter = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final currentUser = ref.watch(authRepositoryProvider).currentUser;
     final isAdmin = currentUser?.email == _adminEmail;
     final tasksAsync = ref.watch(allMarketingTasksProvider);
+    final filterDate = _dueDateFilter;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -65,20 +90,41 @@ class MarketingBoardScreen extends ConsumerWidget {
               ),
               onSignOut: () => ref.read(authRepositoryProvider).signOut(),
             ),
+            _DueDateFilterBar(
+              date: filterDate,
+              onPickDate: _pickDueDateFilter,
+              onClearDate: () => setState(() => _dueDateFilter = null),
+            ),
             Expanded(
               child: tasksAsync.when(
                 loading: () =>
                     const Center(child: CircularProgressIndicator()),
                 error: (error, _) =>
                     Center(child: Text('Failed to load: $error')),
-                data: (tasks) {
-                  if (tasks.isEmpty) {
+                data: (allTasks) {
+                  if (allTasks.isEmpty) {
                     return EmptyState(
                       icon: Icons.task_alt_outlined,
                       title: isAdmin ? 'No tasks yet' : 'No tasks assigned to you',
                       subtitle: isAdmin
                           ? 'Add the first one above.'
                           : "You'll see tasks here once admin assigns one to you.",
+                    );
+                  }
+                  final tasks = filterDate == null
+                      ? allTasks
+                      : allTasks
+                            .where(
+                              (t) =>
+                                  t.dueDate != null &&
+                                  _isSameDay(t.dueDate!, filterDate),
+                            )
+                            .toList();
+                  if (tasks.isEmpty) {
+                    return EmptyState(
+                      icon: Icons.event_busy_outlined,
+                      title: 'No tasks due ${_fmtDate(filterDate)}',
+                      subtitle: 'Try a different date, or clear the filter.',
                     );
                   }
                   return Padding(
@@ -108,6 +154,56 @@ class MarketingBoardScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The due-date filter row between the header and the board — narrows
+/// every column down to tasks due on one day, so a daily-quota board like
+/// this one can answer "what's due today" without scrolling past
+/// everything else that's in flight.
+class _DueDateFilterBar extends StatelessWidget {
+  const _DueDateFilterBar({
+    required this.date,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
+
+  final DateTime? date;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenHorizontal,
+        AppSpacing.sm,
+        AppSpacing.screenHorizontal,
+        AppSpacing.sm,
+      ),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          OutlinedButton.icon(
+            onPressed: onPickDate,
+            icon: const Icon(Icons.calendar_today_outlined, size: 16),
+            label: Text(
+              date == null ? 'Filter by due date' : 'Due: ${_fmtDate(date)}',
+            ),
+          ),
+          if (date != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            IconButton(
+              icon: const Icon(Icons.close, size: 18),
+              tooltip: 'Clear date filter',
+              onPressed: onClearDate,
+            ),
+          ],
+        ],
       ),
     );
   }
