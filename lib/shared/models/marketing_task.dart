@@ -21,4 +21,5 @@ typedef MarketingTask = ({
   String createdBy,
   DateTime? createdAt,
   DateTime? updatedAt,
+  String? updatedBy,
 });

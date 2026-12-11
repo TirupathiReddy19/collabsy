@@ -1073,12 +1073,17 @@ describe('marketingTasks (Jira-style tracker, collabsy-marketing)', () => {
         status: 'todo', targetCount: 200, currentCount: 0,
       }),
     );
+  // A real signed-in user's ID token always carries their own email as a
+  // standard claim (not a custom one) — `staff()` doesn't model that, so
+  // these tests that touch `updatedBy` need the email claim set explicitly.
+  const staffWithEmail = (uid, email) => as(uid, { email });
 
-  it('any active staff account (no specific permission needed) can read the board', async () => {
+  it('admin reads any task; a staff account only reads tasks assigned to them', async () => {
     await seedAssignedTo('brandInternUid');
-    // supportStaff only has the unrelated /support permission.
-    await ok(getDoc(doc(staff('supportStaff'), 'marketingTasks/t1')));
     await ok(getDoc(doc(admin(), 'marketingTasks/t1')));
+    await ok(getDoc(doc(staff('brandInternUid'), 'marketingTasks/t1')));
+    // supportStaff is active but isn't the assignee of t1.
+    await fails(getDoc(doc(staff('supportStaff'), 'marketingTasks/t1')));
     await fails(getDoc(doc(as('creatorA'), 'marketingTasks/t1')));
   });
 
@@ -1096,16 +1101,28 @@ describe('marketingTasks (Jira-style tracker, collabsy-marketing)', () => {
 
   it('the assignee can update status/currentCount but nothing else', async () => {
     await seedAssignedTo('brandInternUid');
-    const db = staff('brandInternUid');
+    const db = staffWithEmail('brandInternUid', 'intern@collabsy.online');
     await ok(
       updateDoc(doc(db, 'marketingTasks/t1'), {
         status: 'in_progress', currentCount: 150, updatedAt: serverTimestamp(),
+        updatedBy: 'intern@collabsy.online',
       }),
     );
     await fails(
       updateDoc(doc(db, 'marketingTasks/t1'), {
         title: 'Hijacked', updatedAt: serverTimestamp(),
+        updatedBy: 'intern@collabsy.online',
       }),
+    );
+  });
+
+  it('the assignee cannot claim the update was made by someone else', async () => {
+    await seedAssignedTo('brandInternUid');
+    await fails(
+      updateDoc(
+        doc(staffWithEmail('brandInternUid', 'intern@collabsy.online'), 'marketingTasks/t1'),
+        { status: 'done', updatedAt: serverTimestamp(), updatedBy: 'someone-else@collabsy.online' },
+      ),
     );
   });
 

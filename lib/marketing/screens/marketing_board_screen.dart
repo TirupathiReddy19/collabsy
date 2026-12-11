@@ -406,6 +406,16 @@ class _TaskCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (task.updatedBy != null && task.updatedBy!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Last updated by ${task.updatedBy} · ${_fmtDate(task.updatedAt)}',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
               if (task.targetCount != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Row(
@@ -501,11 +511,13 @@ class _UpdateProgressDialogState
 
     setState(() => _isSaving = true);
     try {
+      final updaterEmail = ref.read(authRepositoryProvider).currentUser?.email;
       await ref
           .read(marketingTasksRepositoryProvider)
           .updateProgress(
             taskId: widget.task.id,
             status: _status,
+            updatedByEmail: updaterEmail ?? '',
             currentCount: currentCount,
           );
     } catch (_) {

@@ -26,6 +26,7 @@ MarketingTask _taskFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     createdBy: data['createdBy'] as String? ?? '',
     createdAt: _asDate(data['createdAt']),
     updatedAt: _asDate(data['updatedAt']),
+    updatedBy: data['updatedBy'] as String?,
   );
 }
 
@@ -110,16 +111,23 @@ class MarketingTasksRepository {
   }
 
   /// The assignee's own update — matches `firestore.rules`' exact allowed
-  /// shape (status/currentCount/updatedAt, nothing else).
+  /// shape (status/currentCount/updatedAt/updatedBy, nothing else).
+  /// [updatedByEmail] records who actually made this specific change (the
+  /// signed-in caller's own email) — `firestore.rules` requires it to
+  /// match the caller's auth token, so it can't be spoofed, and it's what
+  /// lets admin see "updated by X" on a card instead of just inferring it
+  /// from the assignee chip.
   Future<void> updateProgress({
     required String taskId,
     required String status,
+    required String updatedByEmail,
     int? currentCount,
   }) {
     return _firestore.collection('marketingTasks').doc(taskId).update({
       'status': status,
       if (currentCount != null) 'currentCount': currentCount,
       'updatedAt': FieldValue.serverTimestamp(),
+      'updatedBy': updatedByEmail,
     });
   }
 

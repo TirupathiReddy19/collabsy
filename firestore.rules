@@ -809,8 +809,11 @@ service cloud.firestore {
         || (isActiveStaff()
             && resource.data.assigneeId == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['status', 'currentCount', 'updatedAt'])
-            && request.resource.data.updatedAt == request.time);
+                .hasOnly(['status', 'currentCount', 'updatedAt', 'updatedBy'])
+            && request.resource.data.updatedAt == request.time
+            // Can't claim the update was made by anyone but yourself —
+            // this is what lets the board show "updated by X" and trust it.
+            && request.resource.data.updatedBy == request.auth.token.email);
     }
 
     // One doc per support *ticket* (auto-generated id, `userId` field says
